@@ -1,0 +1,13 @@
+global-exclude *
+
+recursive-include mincomp *.py
+recursive-include mincomp *.txt *.json *.yaml *.yml
+
+prune mincomp/msys2/build
+prune mincomp/msys2/modules
+prune mincomp/msys2/msys64
+
+exclude mincomp/msys2/*.zst
+
+include pyproject.toml
+include LICENSE
