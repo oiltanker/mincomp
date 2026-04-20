@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mincomp"
+version = "0.1.1"
+description = "Minimal compilation environment"
+authors = [{ name="oiltankerdk", email="oiltankerdk@gmail.com" }]
+readme = "README.md"
+requires-python = ">=3.14"
+
+dependencies = [
+    "setuptools", "wheel", "pip", "cppy", "nanobind", "zstandard"
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include  = ["mincomp*"]

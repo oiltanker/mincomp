@@ -1,0 +1,14 @@
+.*
+__*
+!__*.py
+*.egg-info
+/Scripts
+/[lL]ib
+/[iI]nclude
+/[bB]in
+/mincomp/msys2/msys64
+/mincomp/msys2/modules
+/mincomp/msys2/build
+/mincomp/msys2/*.zst
+/pyvenv.cfg
+!.gitignore
