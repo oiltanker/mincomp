@@ -457,7 +457,8 @@ def detectBaseComponents():
     bash_executable = os.path.abspath(proc.stdout.decode('utf-8').strip())
 
     proc = Popen([os.path.join(msys_root, 'msys2_shell.cmd'), f'-{MSYS_MODE.lower()}', '-defterm', '-no-start', '-l'], stdout=PIPE, stderr=STDOUT, stdin=PIPE, shell=True)
-    proc.communicate('exit')
+    proc.stdin.write(b'exit\n')
+    proc.stdin.flush()
     if proc.wait() != 0:
         raise RuntimeError('Failed msys2 launch')
 

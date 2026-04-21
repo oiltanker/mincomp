@@ -25,10 +25,14 @@ def writeStdout(value: bytes):
 DATA_DIR_NAME = 'mincomp'
 def getDataDir() -> str:
     from pathlib import Path
+
     if sys.platform == "win32":
         base = os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
     else:  # Linux / Unix
         base = os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return str(Path(base) / DATA_DIR_NAME)
+
+    dataPath = str(Path(base) / DATA_DIR_NAME)
+    if not os.path.exists(dataPath): os.makedirs(dataPath)
+    return dataPath
