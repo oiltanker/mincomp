@@ -6,6 +6,7 @@ from urllib import request
 __all__ = [
     'download_file',
     'writeStdout',
+    'getDataDir',
 ]
 
 def download_file(url, dest):
@@ -20,3 +21,14 @@ def writeStdout(value: bytes):
     with __stdoutLock:
         sys.stdout.buffer.write(value)
         sys.stdout.buffer.flush()
+
+DATA_DIR_NAME = 'mincomp'
+def getDataDir() -> str:
+    from pathlib import Path
+    if sys.platform == "win32":
+        base = os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:  # Linux / Unix
+        base = os.getenv("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return str(Path(base) / DATA_DIR_NAME)

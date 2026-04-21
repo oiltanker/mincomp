@@ -33,7 +33,7 @@ __all__ = [
     'getNtldd',
 ]
 
-PATH = os.path.dirname(os.path.abspath(__file__))
+PATH = getDataDir()
 CONFIG_FILE = '.cache.msys2.cfg'
 
 MSYS_BASE_URL = 'https://github.com/msys2/msys2-installer/releases/download/2025-12-13/msys2-base-x86_64-20251213.tar.zst'

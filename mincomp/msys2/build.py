@@ -8,7 +8,7 @@ from typing import Literal
 from .core import *
 from ..core.utils import *
 
-PATH: str = os.path.abspath(os.path.dirname(__file__))
+PATH: str = getDataDir()
 INSTALL_DIR: str = os.path.join(PATH, 'modules')
 BUILD_DIR: str = os.path.join(PATH, 'build', get_config_var('SOABI'))
 
