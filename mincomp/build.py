@@ -43,6 +43,8 @@ def fromFiles(name: str, src: str | list[str], libs: list[str] | None = None, pa
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load spec for {name} from {moduleFile}")
 
+    if sys.platform == 'win32':
+        os.add_dll_directory(os.path.dirname(moduleFile))
     module = importlib.util.module_from_spec(spec)
     sys.modules[f'mincomp.{name}'] = module
     spec.loader.exec_module(module)

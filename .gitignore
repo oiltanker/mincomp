@@ -11,5 +11,6 @@ __*
 /mincomp/msys2/build
 /mincomp/msys2/*.zst
 /pyvenv.cfg
+/build
 /dist
 !.gitignore

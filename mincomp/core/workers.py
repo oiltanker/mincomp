@@ -1,4 +1,3 @@
-from io import BufferedReader, BufferedWriter
 import subprocess
 import sys, os
 from typing import Any
@@ -60,68 +59,8 @@ class WorkerCmd:
     Shutdown = 7
     Exit = 8
 
-__pipe: WorkerPipe = None
-def __worker_main():
-    global __pipe
-    __pipe.write((WorkerCmd.Alive, None))
-
-    tasks: list[tuple[int, Any]] = []
-    endTime = time.time() + 10
-    halt, shutdown = False, False
-    while not halt:
-        if not shutdown:
-            commHappened = False
-            while True:
-                try: cmd, args = __pipe.read(0)
-                except TimeoutError: break
-                commHappened = True
-
-                if cmd == WorkerCmd.Noop:
-                    pass
-                elif cmd == WorkerCmd.Halt:
-                    __pipe.write((WorkerCmd.Exit, 'Halt'))
-                    halt, shutdown = True, True
-                    break
-                elif cmd == WorkerCmd.Shutdown:
-                    shutdown = True
-                elif cmd == WorkerCmd.Task:
-                    tId, tArgs = args
-                    for eTId, _ in tasks:
-                        if tId == eTId: raise RuntimeError(f'Task with id {repr(tId)} is already registered for this worker')
-                    tasks.append((tId, tArgs))
-                elif cmd == WorkerCmd.Cancel:
-                    tId = args
-                    found = None
-                    for tIdx, task in enumerate(tasks):
-                        if tId == task[0]:
-                            found = tIdx
-                            break
-                    if found: tasks.pop(found)
-                else:
-                    __pipe.write((WorkerCmd.Exit, f'Unsupported command {repr(cmd)}'))
-                    raise RuntimeError(f'Unsupported worker command {repr(cmd)}')
-            if commHappened: endTime = time.time() + 10
-        if halt: break
-    
-        if len(tasks) > 0:
-            tId, tArgs = tasks.pop(0)
-            try:
-                func, fArgs = tArgs
-                if fArgs is not None: __pipe.write((WorkerCmd.ReadyOk, (tId, globals()[func](*fArgs))))
-                else: __pipe.write((WorkerCmd.ReadyOk, (tId, globals()[func]())))
-            except BaseException as ex:
-                __pipe.write((WorkerCmd.ReadyError, (tId, ex)))
-            endTime = time.time() + 10
-        else:
-            if shutdown: break # all taks finished, end of line
-            if time.time() > endTime:
-                raise TimeoutError('Worker was dormant for too long, MainProcess assumed dead')
-            time.sleep(0.01)
-    __pipe.write((WorkerCmd.Exit, 'Shutdown'))
-
 __worker__file__ = os.path.abspath(__file__)
 __worker_path__ = os.path.dirname(__worker__file__)
-__main_pkg_path__ = os.path.split(__worker_path__)[0]
 class WorkerError(Exception): pass
 class WorkerExecutor(Executor):
     def __init__(self, workers: int = 2):
@@ -140,12 +79,12 @@ class WorkerExecutor(Executor):
             self._files.extend((our, theirs))
             pipe = WorkerPipe(our, theirs)
             proc = subprocess.Popen(
-                [sys.executable, '-m', 'mincomp.core.workers', theirs, our],
+                [sys.executable, '-m', 'mincomp.core._workers', theirs, our],
                 stdout=sys.stdout, stderr=sys.stderr, stdin=subprocess.DEVNULL, cwd=__worker_path__
             )
             self._workerPipes.append(pipe)
             self._workerProcs.append(proc)
-            pipe.write(('__worker_main', tuple()))
+            pipe.write(('__worker_loop', tuple()))
 
         self._thread = threading.Thread(target=self._readerLoop, daemon=True)
         self._thread.start()
@@ -284,23 +223,3 @@ class WorkerExecutor(Executor):
                 self._halt = True
         if wait:
             self._thread.join()
-
-
-if __name__ == '__main__':
-    from ._worker_functions import *
-    inFile, outFile = sys.argv[1], sys.argv[2]
-    __pipe = WorkerPipe(inFile, outFile)
-    try:
-        func, args = __pipe.read(10)
-        if args is not None: __pipe.write(locals()[func](*args))
-        else: __pipe.write(locals()[func]())
-    except BaseException as ex:
-        __pipe.close()
-        for f in (inFile, outFile):
-            try: os.remove(f)
-            except: pass
-        raise ex
-    __pipe.close()
-    for f in (inFile, outFile):
-        try: os.remove(inFile)
-        except: pass

@@ -1,6 +1,6 @@
 import os
 import re
-from subprocess import DEVNULL, run, PIPE, STDOUT, CompletedProcess
+from subprocess import DEVNULL, Popen, run, PIPE, STDOUT, CompletedProcess
 import sys
 import time
 from typing import IO, Any, Iterable, Iterator
@@ -82,11 +82,25 @@ class BaseTool:
         self._executable = executable
     
     def run(self, cmd: str | Iterable, capture: bool = False, check: bool = False) -> tuple[int, str | None]:
-        proc = run([self._executable, *((cmd,) if isinstance(cmd, str) else cmd)], check=check, stdout=PIPE, stdin=DEVNULL, stderr=STDOUT)
+        proc = Popen([self._executable, *((cmd,) if isinstance(cmd, str) else cmd)], stdout=PIPE, stdin=DEVNULL, stderr=STDOUT)
         if not capture:
-            writeStdout(proc.stdout)
+            while proc.poll() == None:
+                writeStdout(proc.stdout.read())
+                time.sleep(0.01)
+            writeStdout(proc.stdout.read())
             proc.stdout = None
-        return proc.returncode, (proc.stdout.decode('utf-8') if capture else None)
+        else:
+            chunks = []
+            while proc.poll() == None:
+                chunk = proc.stdout.read()
+                chunks.append(chunk)
+                time.sleep(0.01)
+            chunk = proc.stdout.read()
+            chunks.append(chunk)
+            proc.stdout = None
+        if check and proc.returncode != 0:
+            raise RuntimeError(f'Failed running command: {" ".join(cmd)}')
+        return proc.returncode, (b''.join(chunks).decode('utf-8') if capture else None)
 
 
 class TextTarIOWrap:
@@ -267,11 +281,8 @@ class Pacman(BaseTool):
         try:
             from mincomp.core.workers import WorkerExecutor
             with WorkerExecutor(2) as executor:
-            # __mpReadPkgDesc
-            # with ProcessPoolExecutor(2) as executor:
                 futures = [
                     executor.submit('__mpReadPkgDesc', pkgDbDir) for pkgDbDir in filter(
-                    # executor.submit(Pacman._mpReadPkgDesc, pkgDbDir) for pkgDbDir in filter(
                         lambda f: os.path.isdir(f),
                         map(
                             lambda f: os.path.join(self._localDb, f),
@@ -428,7 +439,9 @@ def setup():
         if not os.path.exists(msys_base_file):
             download_file(MSYS_BASE_URL, msys_base_file)
         
+        print('Decompressing install package ...')
         with zstandard.open(msys_base_file, 'rb') as zstd:
+            print('Extracting archive ...')
             with tarfile.open(fileobj=zstd, mode='r|') as tar:
                 tar.extractall(path=PATH)
 
@@ -442,7 +455,12 @@ def detectBaseComponents():
     global bash_executable, cygpath_executable
     proc = run([os.path.join(msys_root, 'msys2_shell.cmd'), f'-{MSYS_MODE.lower()}', '-defterm', '-no-start', '-lc', 'cygpath -wm $(which bash)'], stdout=PIPE, stderr=STDOUT, stdin=DEVNULL, check=True, shell=True)
     bash_executable = os.path.abspath(proc.stdout.decode('utf-8').strip())
-    runBash(['exit'], check=True) # fist login
+
+    proc = Popen([os.path.join(msys_root, 'msys2_shell.cmd'), f'-{MSYS_MODE.lower()}', '-defterm', '-no-start', '-l'], stdout=PIPE, stderr=STDOUT, stdin=PIPE, shell=True)
+    proc.communicate('exit')
+    if proc.wait() != 0:
+        raise RuntimeError('Failed msys2 launch')
+
     cygpath_executable = which('cygpath')
 
     run([which('pacman'), '-Sy'], stdout=PIPE, stderr=STDOUT, stdin=DEVNULL, check=True)

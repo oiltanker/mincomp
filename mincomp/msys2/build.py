@@ -17,17 +17,17 @@ nb_includes = []
 for root, dirs, files in os.walk(os.path.join(os.path.dirname(nanobind.include_dir()), 'ext')):
     for d in dirs:
         if d in ('include', 'Include', 'inc'):
-            nb_includes.append(os.path.join(root, d))
+            nb_includes.append(os.path.join(root, d).replace(os.sep, '/'))
 moduleIncludes = list(map(lambda s: f'-I{s}', [
-    cppy.get_include(),
-    nanobind.include_dir(),
-    nanobind.source_dir(),
+    cppy.get_include().replace(os.sep, '/'),
+    nanobind.include_dir().replace(os.sep, '/'),
+    nanobind.source_dir().replace(os.sep, '/'),
     *nb_includes
 ]))
 
 
-lib_dirs = list(map(lambda p: f'-L{os.path.join(p, "libs")}', filter(lambda p: os.path.exists(os.path.join(p, 'libs')), sys.path)))
-lib_dirs.append(f'-L{os.path.abspath(os.path.curdir)}')
+lib_dirs = list(map(lambda p: f'-L{os.path.join(p, "libs").replace(os.sep, '/')}', filter(lambda p: os.path.exists(os.path.join(p, 'libs')), sys.path)))
+lib_dirs.append(f'-L{os.path.abspath(os.path.curdir).replace(os.sep, '/')}')
 
 paths = get_paths()
 extra_compile_args = [
@@ -112,13 +112,13 @@ def deduceLibs(libs: list[str], where: str) -> tuple[list[str], list[str]]:
             lFlag = os.path.basename(lib)
             if not lFlag.startswith('lib'): raise ValueError(f'Cannot link regular file "{lib}"')
             lDir = os.path.dirname(os.path.abspath(lib))
-            lFlags.add(f'-L{lDir}')
+            lFlags.add(f'-L{lDir.replace(os.sep, '/')}')
             lFlags.add(f'-l{lFlag[len("lib"):]}')
         elif lib in available:
             toInstall.append(lib)
         else:
             _, imp = getOutNames('module', lib)
-            lFlags.add(f'-L{where}')
+            lFlags.add(f'-L{where.replace(os.sep, '/')}')
             lFlags.add(f'-l{imp[len("lib"):]}')
     
     pacman.install(toInstall)
@@ -128,7 +128,7 @@ def deduceLibs(libs: list[str], where: str) -> tuple[list[str], list[str]]:
 
 def collectDeps(path: str, linkFlags: list[str], where: str) -> list[str]:
     ntldd = getNtldd()
-    searchPaths = [where]
+    searchPaths = [where.replace(os.sep, '/')]
     for lf in linkFlags:
         if lf.startswith('-L'): searchPaths.append(lf[len('-L'):])
     deps = ntldd.list(path, searchPaths)
@@ -155,6 +155,7 @@ def build(type: Literal['module', 'library', 'executable'], name: str, srcs: lis
 
     if not os.path.exists(where): os.makedirs(where)
 
+    srcs = [s.replace(os.sep, '/') for s in srcs]
     maxMTime = os.path.getmtime(srcs[0]) if len(srcs) > 0 else 0
     sources, headers = [], []
     for s in srcs:
@@ -163,55 +164,61 @@ def build(type: Literal['module', 'library', 'executable'], name: str, srcs: lis
         else: headers.append(s)
     includes = set(map(lambda h: os.path.dirname(h), headers))
 
+    buildNB = None
     if type == 'module':
-        nb_combined = os.path.join(where, 'nb_combined.o')
-        nb_combined_src = os.path.join(nanobind.source_dir(), 'nb_combined.cpp')
+        nb_combined = os.path.join(where, 'nb_combined.o').replace(os.sep, '/')
+        nb_combined_src = os.path.join(nanobind.source_dir(), 'nb_combined.cpp').replace(os.sep, '/')
         nb_mTime = os.path.getmtime(nb_combined_src)
         if not os.path.exists(nb_combined):
-            sources.append(nb_combined_src)
+            buildNB = (nb_combined_src, nb_combined)
         elif maxMTime < nb_mTime:
             maxMTime = nb_mTime
-            if nb_mTime > os.path.getmtime(nb_combined): sources.append(nb_combined_src)
+            if nb_mTime > os.path.getmtime(nb_combined):
+                buildNB = (nb_combined_src, nb_combined)
+
+    def runBld(src, out):
+        cmd = [
+            'clang++', getStandardFlag(standard),
+            src, '-c', '-o', out,
+        ] + comp_flags + extra_compile_args + list(map(lambda i: f'-I{i}', includes))
+        if verbose: cmd += '-v'
+        proc = runBash(cmd, capture=True)
+        stdout = b'\n>>>> ' + b' '.join(map(lambda c: str(c).encode('utf-8'), cmd)) + b'\n' + proc.stdout + b'\n'
+        writeStdout(stdout)
+        if proc.returncode != 0:
+            raise RuntimeError(f'Failed running bash command: {" ".join(cmd)}')
+        return os.path.getmtime(out), proc.returncode
 
     comp_flags, link_flags = deduceLibs(libs, where)
     if len(sources) > 1:
         oFiles = []
         toBuild = []
-        def runBld(src, out):
-            cmd = [
-                'clang++', getStandardFlag(standard),
-                src, '-c', '-o', out,
-            ] + comp_flags + extra_compile_args + list(map(lambda i: f'-I{i}', includes))
-            if verbose: cmd += '-v'
-            proc = runBash(cmd, capture=True)
-            stdout = b'\n>>>> ' + b' '.join(map(lambda c: str(c).encode('utf-8'), cmd)) + b'\n' + proc.stdout + b'\n'
-            writeStdout(stdout)
-            if proc.returncode != 0:
-                raise RuntimeError(f'Failed running bash command: {" ".join(cmd)}')
-            return os.path.getmtime(out), proc.returncode
         for s in sources:
-            oFile = os.path.abspath(os.path.join(where, '.'.join(os.path.basename(s).split('.')[:-1] + ['o'])))
+            oFile = os.path.abspath(os.path.join(where, '.'.join(os.path.basename(s).split('.')[:-1] + ['o']))).replace(os.sep, '/')
             oFiles.append(oFile)
             if os.path.exists(oFile):
                 if os.path.getmtime(oFile) >= maxMTime: continue
-            toBuild.append((os.path.abspath(s), oFile))
+            toBuild.append((os.path.abspath(s).replace(os.sep, '/'), oFile))
+        if buildNB is not None:
+            toBuild.append(buildNB)
         with ThreadPoolExecutor(os.cpu_count()) as executor:
             futures = [executor.submit(runBld, *tb) for tb in toBuild]
             for future in as_completed(futures):
                 mTime, rCode = future.result()
                 assert rCode == 0
                 maxMTime = max(maxMTime, mTime)
-        # for tb in toBuild: runBld(*tb)
         sources = oFiles
+    elif buildNB is not None:
+        runBld(*buildNB)
     
     if type == 'module':
         sources.append(nb_combined)
         genLibFile(where)
-        link_flags.append(f'-L{where}')
+        link_flags.append(f'-L{where.replace(os.sep, '/')}')
 
     link_flags.append('-shared')
-    outFilePath = os.path.abspath(os.path.join(where, outFileName))
-    outImpPath = os.path.abspath(os.path.join(where, outImpName)) if outImpName is not None else None
+    outFilePath = os.path.abspath(os.path.join(where, outFileName)).replace(os.sep, '/')
+    outImpPath = os.path.abspath(os.path.join(where, outImpName)).replace(os.sep, '/') if outImpName is not None else None
     if not os.path.exists(outFilePath) or os.path.getmtime(outFilePath) < maxMTime:
         cmd = [
             'clang++', getStandardFlag(standard),
@@ -232,12 +239,12 @@ def build(type: Literal['module', 'library', 'executable'], name: str, srcs: lis
 
 
 def install(outFile: str, deps: list[str], where = INSTALL_DIR) -> str:
-    path = os.path.abspath(where)
+    path = os.path.abspath(where).replace(os.sep, '/')
     if not os.path.exists(path): os.makedirs(path)
     mixedPath = path.replace(os.sep, '/')
     mixedRoot = PATH.replace(os.sep, '/')
 
-    outDst = os.path.join(path, os.path.basename(outFile))
+    outDst = os.path.join(path, os.path.basename(outFile)).replace(os.sep, '/')
     if os.path.exists(outDst) and os.path.getmtime(outDst) >= os.path.getmtime(outFile):
         print(f'skipping {outFile} - up to date')
     else:
@@ -250,7 +257,7 @@ def install(outFile: str, deps: list[str], where = INSTALL_DIR) -> str:
             mixedFile.startswith(mixedRoot) or
             mixedFile.startswith(mixedPath)
         ): continue
-        dst = os.path.join(path, os.path.basename(file))
+        dst = os.path.join(path, os.path.basename(file)).replace(os.sep, '/')
         if os.path.exists(dst) and os.path.getmtime(dst) >= os.path.getmtime(file):
             print(f'skipping {file} - up to date')
             continue
